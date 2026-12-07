@@ -1,0 +1,80 @@
+<output id="output"></output>
+<!-- https://www.jsdelivr.com/package/npm/markdown -->
+<script src="https://cdn.jsdelivr.net/npm/markdown@0.5.0/lib/markdown.min.js"></script>
+
+<script>
+    const output = document.getElementById('output');
+
+    ;(async () => {
+        if (!('LanguageModel' in self)) {
+            output.textContent = "A API Prompt (LanguageModel) não está disponível neste navegador.";
+            return;
+        }
+
+        // 1. Defina as opções de modalidade e idioma uma única vez para reutilizar
+        // tanto em availability() quanto em create()
+        const sessionOptions = {
+            expectedInputs: [{ type: "text", languages: ["en"] }],
+            expectedOutputs: [{ type: "text", languages: ["en"] }],
+        };
+
+        // 2. Verifique a disponibilidade antes de tentar criar a sessão
+        const availability = await LanguageModel.availability(sessionOptions);
+        console.log("Disponibilidade do modelo:", availability);
+
+        if (availability === "unavailable") {
+            output.textContent = "O modelo não está disponível ou os idiomas/opções não são suportados neste dispositivo.";
+            return;
+        }
+
+        // 3. Se o modelo precisa ser baixado, exige ativação do usuário (clique, tecla, etc.)
+        if ((availability === "downloadable" || availability === "downloading") && !navigator.userActivation.isActive) {
+            output.textContent = "O modelo precisa ser baixado. Clique na página para iniciar.";
+            await new Promise((resolve) => {
+                window.addEventListener("pointerdown", resolve, { once: true });
+                window.addEventListener("keydown", resolve, { once: true });
+            });
+        }
+
+        const initialPrompts = [
+            {
+                role: 'system',
+                content: 'Você é um assistente de IA que responde de forma clara e objetiva.'
+            }
+        ];
+
+        const question = 'Quem inventou o JavaScript?';
+        output.textContent = "Preparando modelo...";
+
+        // 4. Crie a sessão passando monitor() para acompanhar o download e as mesmas expectedInputs/Outputs
+        const session = await LanguageModel.create({
+            ...sessionOptions,
+            initialPrompts,
+            monitor(m) {
+                m.addEventListener('downloadprogress', (e) => {
+                    const percent = Math.round(e.loaded * 100);
+                    output.textContent = `Baixando modelo: ${percent}%`;
+                });
+            },
+        });
+
+        output.textContent = "Gerando resposta...";
+
+        const responseStream = session.promptStreaming([
+            {
+                role: 'user',
+                content: question
+            }
+        ]);
+
+        output.innerHTML = "";
+        let fullText = "";
+        for await (const chunk of responseStream) {
+            fullText += chunk;
+            output.innerHTML = markdown.toHTML(fullText);
+        }
+
+        // 5. Encerre a sessão quando terminar para liberar recursos
+        session.destroy();
+    })();
+</script>
